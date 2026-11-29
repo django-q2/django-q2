@@ -234,3 +234,52 @@ def test_asynctask_class(broker, monkeypatch):
     a = AsyncTask("math.floor", 1.5)
     a.run()
     assert a.result() == 1
+
+
+CACHED_HOOK_CALLS = []
+
+
+def cached_hook(task):
+    CACHED_HOOK_CALLS.append((task.id, task.result, task.success))
+
+
+@pytest.mark.django_db
+def test_cached_task_calls_hook(broker):
+    broker.list_key = "cache_hook_test:q"
+    broker.delete_queue()
+    CACHED_HOOK_CALLS.clear()
+    ok_id = async_task(
+        "math.copysign",
+        1,
+        -1,
+        cached=True,
+        hook="django_q.tests.test_cached.cached_hook",
+        broker=broker,
+    )
+    failed_id = async_task(
+        "math.popysign",
+        1,
+        -1,
+        cached=True,
+        hook=cached_hook,
+        broker=broker,
+    )
+    task_queue = Queue()
+    stop_event = Event()
+    stop_event.set()
+    for _ in range(2):
+        pusher(task_queue, stop_event, broker=broker)
+    task_queue.put("STOP")
+    result_queue = Queue()
+    worker(task_queue, result_queue, Value("f", -1))
+    result_queue.put("STOP")
+    monitor(result_queue, broker=broker)
+    calls = {task_id: (res, success) for task_id, res, success in CACHED_HOOK_CALLS}
+    assert len(CACHED_HOOK_CALLS) == 2
+    assert calls[ok_id] == (-1, True)
+    assert calls[failed_id][1] is False
+    # the cached result must stay out of the database
+    assert fetch(ok_id) is None
+    broker.delete_queue()
+    delete_cached(ok_id, broker=broker)
+    delete_cached(failed_id, broker=broker)
