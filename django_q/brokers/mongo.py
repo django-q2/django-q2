@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 from time import sleep
 
 from bson import ObjectId
@@ -12,6 +13,12 @@ from django_q.conf import Conf
 
 def _timeout():
     return timezone.now() - timedelta(seconds=Conf.RETRY)
+
+
+# Lock value for new tasks. It has to be older than any retry window, so a task
+# enqueued by a cluster with a short retry is visible to a cluster with a longer
+# one (``ALT_CLUSTERS``) right away.
+_UNLOCKED = datetime(1970, 1, 1, tzinfo=dt_timezone.utc)
 
 
 class Mongo(Broker):
@@ -57,7 +64,7 @@ class Mongo(Broker):
 
     def enqueue(self, task):
         inserted_id = self.collection.insert_one(
-            {"payload": task, "lock": _timeout()}
+            {"payload": task, "lock": _UNLOCKED}
         ).inserted_id
         return str(inserted_id)
 

@@ -353,3 +353,21 @@ def test_mongo(monkeypatch):
     broker.purge_queue()
     broker.delete_queue()
     assert broker.queue_size() == 0
+
+
+@pytest.mark.django_db
+def test_mongo_enqueue_ignores_retry_of_enqueuing_cluster(monkeypatch):
+    # A task enqueued by a cluster with a short retry must be picked up right
+    # away by a cluster with a longer retry (#287).
+    monkeypatch.setattr(Conf, "MONGO", {"host": MONGO_HOST, "port": 27017})
+    broker = get_broker(list_key="mongo_retry_test")
+    broker.delete_queue()
+    monkeypatch.setattr(Conf, "RETRY", 60)
+    broker.enqueue("test")
+    monkeypatch.setattr(Conf, "RETRY", 3600)
+    assert broker.queue_size() == 1
+    task = broker.dequeue()
+    assert task is not None
+    assert task[0][1] == "test"
+    broker.acknowledge(task[0][0])
+    broker.delete_queue()
