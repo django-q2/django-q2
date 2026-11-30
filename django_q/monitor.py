@@ -16,7 +16,7 @@ except core.exceptions.AppRegistryNotReady:
 from django_q.brokers import Broker, get_broker
 from django_q.conf import Conf, logger, setproctitle
 from django_q.models import Success, Task
-from django_q.signals import post_execute
+from django_q.signals import call_hook, post_execute
 from django_q.signing import SignedPackage
 from django_q.tasks import async_chain
 from django_q.utils import close_old_django_connections, get_func_repr
@@ -224,3 +224,27 @@ def save_cached(task, broker: Broker):
         broker.cache.set(task_key, SignedPackage.dumps(task), timeout)
     except Exception:
         logger.exception("Could not save task result")
+        return
+    # cached results never hit the database, so the post_save hook signal
+    # does not fire; call the hook with an unsaved Task instead
+    if task.get("hook"):
+        # hooks may use the ORM; drop stale connections like save_task does
+        if not task.get("sync", False):
+            close_old_django_connections()
+        call_hook(
+            sender=Task,
+            instance=Task(
+                id=task["id"],
+                name=task["name"],
+                func=task["func"],
+                hook=task["hook"],
+                args=task["args"],
+                kwargs=task["kwargs"],
+                cluster=task.get("cluster"),
+                started=task["started"],
+                stopped=task["stopped"],
+                result=task["result"],
+                group=task.get("group"),
+                success=task["success"],
+            ),
+        )
