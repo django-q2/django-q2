@@ -283,3 +283,49 @@ def test_cached_task_calls_hook(broker):
     broker.delete_queue()
     delete_cached(ok_id, broker=broker)
     delete_cached(failed_id, broker=broker)
+
+
+class _DictCache(dict):
+    def set(self, key, value, timeout=None):
+        self[key] = value
+
+
+class _CacheOnlyBroker:
+    list_key = "cache_hook_conn_test:q"
+
+    def __init__(self):
+        self.cache = _DictCache()
+
+
+@pytest.mark.parametrize("sync", [False, True])
+def test_cached_hook_closes_old_connections(monkeypatch, sync):
+    from django_q import monitor as monitor_module
+    from django_q.monitor import save_cached
+
+    events = []
+    monkeypatch.setattr(
+        monitor_module,
+        "close_old_django_connections",
+        lambda: events.append("close"),
+    )
+    monkeypatch.setattr(
+        monitor_module, "call_hook", lambda sender, instance: events.append("hook")
+    )
+    task = {
+        "id": "cached-conn",
+        "name": "cached-conn",
+        "func": "math.floor",
+        "hook": "django_q.tests.test_cached.cached_hook",
+        "args": (1.5,),
+        "kwargs": {},
+        "started": None,
+        "stopped": None,
+        "result": 1,
+        "success": True,
+        "cached": True,
+        "sync": sync,
+    }
+    save_cached(task, broker=_CacheOnlyBroker())
+    # like save_task, stale connections are dropped before the hook runs,
+    # except in sync mode where the caller's connection must be preserved
+    assert events == (["hook"] if sync else ["close", "hook"])

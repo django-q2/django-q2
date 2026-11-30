@@ -228,6 +228,9 @@ def save_cached(task, broker: Broker):
     # cached results never hit the database, so the post_save hook signal
     # does not fire; call the hook with an unsaved Task instead
     if task.get("hook"):
+        # hooks may use the ORM; drop stale connections like save_task does
+        if not task.get("sync", False):
+            close_old_django_connections()
         call_hook(
             sender=Task,
             instance=Task(
