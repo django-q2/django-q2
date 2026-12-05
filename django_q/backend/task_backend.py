@@ -1,5 +1,5 @@
-from django_q.tasks import async_task, result
 from django_q.conf import Conf
+from django_q.tasks import async_task, result
 
 if not Conf.SUPPORTS_TASK_BACKEND:
     raise NotImplementedError("Task backend support requires Django ≥ 6.0")

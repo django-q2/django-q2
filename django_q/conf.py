@@ -6,8 +6,8 @@ from copy import deepcopy
 from multiprocessing import cpu_count
 from warnings import warn
 
-from django.conf import settings
 from django import VERSION as DJANGO_VERSION
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext_lazy as _
 
