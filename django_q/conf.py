@@ -8,6 +8,7 @@ from warnings import warn
 
 from django.conf import settings
 from django import VERSION as DJANGO_VERSION
+from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext_lazy as _
 
 from django_q.queues import Queue
@@ -144,6 +145,21 @@ class Conf:
     # Disable the scheduler
     SCHEDULER = conf.get("scheduler", True)
 
+    # Interval in seconds between scheduler checks for due schedules
+    SCHEDULER_INTERVAL = conf.get("scheduler_interval", 30)
+
+    try:
+        SCHEDULER_INTERVAL = max(1, int(SCHEDULER_INTERVAL))
+    except (TypeError, ValueError):
+        warn(
+            _(
+                "SCHEDULER_INTERVAL (%(option)s) is not a valid number of seconds. "
+                "Using the default of 30 seconds."
+            )
+            % {"option": SCHEDULER_INTERVAL}
+        )
+        SCHEDULER_INTERVAL = 30
+
     # Number of workers in the pool. Default is cpu count if implemented, otherwise 4.
     WORKERS = conf.get("workers", False)
     if not WORKERS:
@@ -224,7 +240,12 @@ class Conf:
 
     # Use the secret key for package signing
     # Django itself should raise an error if it's not configured
-    SECRET_KEY = settings.SECRET_KEY
+    # but suppress the exception early to allow other parts of the app to still run.
+    # For example any "python manage.py ..." command still runs even if SECRET_KEY is not set.
+    try:
+        SECRET_KEY = settings.SECRET_KEY
+    except ImproperlyConfigured:
+        SECRET_KEY = None
 
     # The redis stats key
     Q_STAT = f"django_q:{PREFIX}:cluster"

@@ -35,13 +35,13 @@ See the `changelog <https://github.com/GDay/django-q2/blob/master/CHANGELOG.md>`
 Requirements
 ~~~~~~~~~~~~
 
--  `Django <https://www.djangoproject.com>`__ > = 4.2
+-  `Django <https://www.djangoproject.com>`__ 5.2, 6.0 and 6.1
 -  `Django-picklefield <https://github.com/gintas/django-picklefield>`__
 
 Tested with:
 
-* Python 3.9 to 3.13.
-* Django 4.2 to 6.0.
+* Python 3.10 to 3.14.
+* Django 5.2, 6.0 and 6.1.
 
 Brokers
 ~~~~~~~
@@ -244,7 +244,7 @@ Acknowledgements
 
 -  JetBrains for their `Open Source Support Program <https://www.jetbrains.com/community/opensource>`__
 
-.. |image0| image:: https://github.com/GDay/django-q2/actions/workflows/test.yml/badge.svg?branche=master
+.. |image0| image:: https://github.com/GDay/django-q2/actions/workflows/test.yml/badge.svg?branch=master
    :target: https://github.com/GDay/django-q2/actions?query=workflow%3Atests
 .. |image1| image:: https://coveralls.io/repos/github/GDay/django-q2/badge.svg?branch=master
    :target: https://coveralls.io/github/GDay/django-q2?branch=master

@@ -1,8 +1,10 @@
+import multiprocessing
 import os
+import signal
 import sys
 import threading
 import uuid as uuidlib
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import copysign
 from multiprocessing import Event, Value
 from time import sleep
@@ -12,7 +14,7 @@ import pytest
 from django.utils import timezone
 
 from django_q.brokers import Broker, get_broker
-from django_q.cluster import Cluster, Sentinel
+from django_q.cluster import Cluster, Sentinel, get_mp_context
 from django_q.conf import Conf
 from django_q.humanhash import DEFAULT_WORDLIST, uuid
 from django_q.models import Success, Task
@@ -58,6 +60,53 @@ def broker(monkeypatch):
     return get_broker()
 
 
+def test_get_mp_context_prefers_fork_when_available(monkeypatch):
+    monkeypatch.setattr(
+        multiprocessing,
+        "get_all_start_methods",
+        lambda: ["fork", "spawn", "forkserver"],
+    )
+
+    calls = []
+
+    class DummyContext:
+        def get_start_method(self):
+            return "fork"
+
+    def fake_get_context(method=None):
+        calls.append(method)
+        return DummyContext()
+
+    monkeypatch.setattr(multiprocessing, "get_context", fake_get_context)
+
+    assert get_mp_context().get_start_method() == "fork"
+    assert calls == ["fork"]
+
+
+def test_get_mp_context_falls_back_to_platform_default_without_fork(monkeypatch):
+    """
+    Regression test: get_mp_context() used to hardcode the unix-only "fork"
+    context, which raises ValueError on platforms (e.g. Windows) that don't
+    support it. It should instead defer to the platform's default context
+    whenever "fork" isn't available.
+    """
+    monkeypatch.setattr(multiprocessing, "get_all_start_methods", lambda: ["spawn"])
+
+    calls = []
+    real_get_context = multiprocessing.get_context
+
+    def fake_get_context(method=None):
+        calls.append(method)
+        return real_get_context(method)
+
+    monkeypatch.setattr(multiprocessing, "get_context", fake_get_context)
+
+    get_mp_context()
+
+    # Must ask for the platform default (no explicit method), should never be equal to "fork"
+    assert calls == [None]
+
+
 def test_redis_connection(broker):
     assert broker.ping() is True
 
@@ -92,6 +141,116 @@ def test_cluster_initial(broker):
     stat = c.stat
     assert stat.status == Conf.IDLE
     assert c.stop() is True
+    assert c.sentinel.is_alive() is False
+    assert c.has_stopped
+    assert c.stop() is False
+    broker.delete_queue()
+
+
+class TestEarlyClusterStop:
+    sentinel_event = Event()
+    test_event = Event()
+
+    @staticmethod
+    def _fake_ping_for_test_cluster_early_stop():
+        """
+        Fake broker ping() method for test_cluster_early_stop()
+
+        This is called in the sentinel process's start() method and overriding it allows
+        us to synchronize the sentinel process with the main process to provide a
+        deterministic ordering of operations for the test.
+
+        This is implemented as a static method so the patched broker remains pickleable
+        for passing to the sentinel process, in case anyone ever runs the test on
+        platforms like MacOS that use spawn Process start method.
+        """
+        # let the main process know the sentinel is waiting
+        TestEarlyClusterStop.sentinel_event.set()
+        # wait for the main process to let the sentinel proceed. The timeout prevents
+        # the test from hanging if the main process terminates unexpectedly before
+        # setting the event.
+        assert TestEarlyClusterStop.test_event.wait(10)
+
+    @pytest.mark.django_db
+    def test_cluster_early_stop(self, broker, monkeypatch):
+        """
+        Test stopping the cluster before the sentinel has set the cluster's start_event
+        """
+
+        def raise_sigterm():
+            # wait for the sentinel to be blocked in fake_ping(). Periodically check
+            # that the sentinel is alive in case the sentinel dies unexpectedly before
+            # setting the sentinel_event -- prevents the test from hanging if sentinel
+            # dies unexpectedly.
+            while True:
+                if self.sentinel_event.wait(0.5):
+                    break
+                if not c.sentinel.is_alive():
+                    break
+            # stop the cluster via SIGTERM
+            os.kill(os.getpid(), signal.SIGTERM)
+            # unblock the sentinel
+            self.test_event.set()
+
+        monkeypatch.setattr(
+            broker,
+            "ping",
+            self._fake_ping_for_test_cluster_early_stop,
+        )
+
+        broker.list_key = "initial_test:q"
+        broker.delete_queue()
+        c = Cluster(broker=broker)
+        assert c.sentinel is None
+        assert c.stat.status == Conf.STOPPED
+
+        # Use a timer to stop the cluster while it is still starting up. The timer function
+        # is guaranteed to run before c.start() returns, as start() must wait for the
+        # sentinel to set the cluster's start_event, and the sentinel will block on
+        # test_event before setting start_event.
+        threading.Timer(0.5, raise_sigterm).start()
+
+        c.start()
+        stat = c.stat
+        assert stat.status == Conf.STOPPED
+        assert c.sentinel.is_alive() is False
+        assert c.has_stopped
+        broker.delete_queue()
+
+
+@pytest.mark.django_db
+def test_cluster_stop_responsive(broker, monkeypatch):
+    """
+    Ensure that stopping the cluster is responsive and does not wait for a full
+    GUARD_CYCLE.
+    """
+    timeout_seconds = 5
+
+    def timeout(signal, frame):
+        assert 0, f"cluster did not stop after {timeout_seconds}s"
+
+    broker.list_key = "initial_test:q"
+    broker.delete_queue()
+    # set a long GUARD_CYCLE -- greater than timeout_seconds
+    monkeypatch.setattr(Conf, "GUARD_CYCLE", timeout_seconds * 2)
+    c = Cluster(broker=broker)
+    assert c.sentinel is None
+    assert c.stat.status == Conf.STOPPED
+    assert c.start() > 0
+    assert c.sentinel.is_alive() is True
+    assert c.is_running
+    assert c.is_stopping is False
+    assert c.is_starting is False
+    sleep(0.5)
+    stat = c.stat
+    assert stat.status == Conf.IDLE
+    prev_handler = signal.signal(signal.SIGALRM, timeout)
+    try:
+        signal.alarm(timeout_seconds)
+        assert c.stop() is True
+    finally:
+        signal.alarm(0)  # cancel the alarm
+        signal.signal(signal.SIGALRM, prev_handler)
     assert c.sentinel.is_alive() is False
     assert c.has_stopped
     assert c.stop() is False
@@ -437,10 +596,123 @@ def test_recycle(broker, monkeypatch, django_assert_num_queries):
     monkeypatch.setattr(Conf, "SAVE_LIMIT", 1)
     result_queue.put("STOP")
     # run monitor
-    with django_assert_num_queries(12):
+    with django_assert_num_queries(10):
         monitor(result_queue)
     assert Success.objects.count() == Conf.SAVE_LIMIT
     broker.delete_queue()
+
+
+def _make_success(stopped, task_id=None, func="django_q.tests.tasks.hello"):
+    return Task.objects.create(
+        id=task_id or uuid()[1],
+        name=uuid()[0],
+        func=func,
+        started=stopped,
+        stopped=stopped,
+        success=True,
+    )
+
+
+def _success_package(stopped, func="django_q.tests.tasks.hello"):
+    name, task_id = uuid()
+    return {
+        "id": task_id,
+        "name": name,
+        "func": func,
+        "args": (),
+        "kwargs": {},
+        "started": stopped,
+        "stopped": stopped,
+        "result": None,
+        "success": True,
+        "sync": True,
+    }
+
+
+@pytest.mark.django_db
+def test_save_limit_keeps_newest(broker, monkeypatch):
+    monkeypatch.setattr(Conf, "SAVE_LIMIT", 3)
+    monkeypatch.setattr(Conf, "SAVE_LIMIT_PER", None)
+    base = timezone.now() - timedelta(hours=1)
+    t = [base + timedelta(minutes=i) for i in range(5)]
+    _make_success(t[0])
+    # two rows share a stopped time; the pk decides which one is newer
+    _make_success(t[1], task_id="a" * 32)
+    tie_newer = _make_success(t[1], task_id="b" * 32)
+    newest_old = _make_success(t[2])
+    failure = Task.objects.create(
+        id=uuid()[1],
+        name=uuid()[0],
+        func="django_q.tests.tasks.hello",
+        started=t[0],
+        stopped=t[0],
+        success=False,
+    )
+
+    package = _success_package(t[4])
+    save_task(package, broker)
+
+    assert set(Success.objects.values_list("pk", flat=True)) == {
+        package["id"],
+        newest_old.pk,
+        tie_newer.pk,
+    }
+    # failures are never pruned
+    assert Task.objects.filter(pk=failure.pk).exists()
+
+    # already over the limit: trimmed back in a single save
+    for i in range(3):
+        _make_success(t[3] + timedelta(seconds=i))
+    package = _success_package(t[4] + timedelta(minutes=1))
+    save_task(package, broker)
+    assert Success.objects.count() == 3
+    assert Success.objects.order_by("-stopped").first().pk == package["id"]
+
+
+@pytest.mark.django_db
+def test_save_limit_prunes_on_write_db(broker, monkeypatch):
+    """The boundary read must not be routed to a read replica."""
+    from django.db import router
+
+    monkeypatch.setattr(Conf, "SAVE_LIMIT", 3)
+    monkeypatch.setattr(Conf, "SAVE_LIMIT_PER", None)
+    original_db_for_read = router.db_for_read
+
+    def db_for_read(model, **hints):
+        # route Success reads to an alias that doesn't exist, like a replica
+        if model is Success:
+            return "replica"
+        return original_db_for_read(model, **hints)
+
+    monkeypatch.setattr(router, "db_for_read", db_for_read)
+    base = timezone.now() - timedelta(hours=1)
+    for i in range(5):
+        _make_success(base + timedelta(minutes=i))
+
+    package = _success_package(timezone.now())
+    save_task(package, broker)
+
+    successes = Success.objects.using("default")
+    assert successes.count() == 3
+    assert successes.filter(pk=package["id"]).exists()
+
+
+@pytest.mark.django_db
+def test_save_limit_per_func_keeps_newest(broker, monkeypatch):
+    monkeypatch.setattr(Conf, "SAVE_LIMIT", 3)
+    monkeypatch.setattr(Conf, "SAVE_LIMIT_PER", "func")
+    base = timezone.now() - timedelta(hours=1)
+    for i in range(5):
+        stopped = base + timedelta(minutes=i)
+        _make_success(stopped, func="django_q.tests.tasks.hello")
+        _make_success(stopped, func="django_q.tests.tasks.multiply")
+
+    save_task(
+        _success_package(timezone.now(), func="django_q.tests.tasks.hello"), broker
+    )
+
+    assert Success.objects.filter(func="django_q.tests.tasks.hello").count() == 3
+    assert Success.objects.filter(func="django_q.tests.tasks.multiply").count() == 5
 
 
 @pytest.mark.django_db

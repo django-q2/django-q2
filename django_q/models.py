@@ -175,9 +175,16 @@ class Task(models.Model):
         verbose_name_plural = _("Tasks")
         ordering = ["-stopped"]
         indexes = [
+            # success pruning (SAVE_LIMIT): boundary lookup and range delete
             models.Index(
-                name="success_index",
-                fields=["group", "name", "func"],
+                name="task_success_stopped_idx",
+                fields=["-stopped", "-id"],
+                condition=Q(success=True),
+            ),
+            # success pruning with SAVE_LIMIT_PER="group"
+            models.Index(
+                name="task_success_group_idx",
+                fields=["group", "-stopped", "-id"],
                 condition=Q(success=True),
             ),
         ]
@@ -348,7 +355,10 @@ class Schedule(models.Model):
                 raise ImportError(
                     _("Please install croniter to enable cron expressions")
                 )
-            return croniter(self.cron, localtime()).get_next(datetime)
+            return croniter(self.cron, localtime(next_run)).get_next(datetime)
+
+        # months and years are counted on the local date, next_run is in UTC
+        local_next_run = localtime(next_run)
 
         if self.schedule_type == self.MINUTES:
             add = timedelta(minutes=(self.minutes or 1))
@@ -361,13 +371,13 @@ class Schedule(models.Model):
         elif self.schedule_type == self.BIWEEKLY:
             add = timedelta(weeks=2)
         elif self.schedule_type == self.MONTHLY:
-            add = timedelta(days=(add_months(next_run, 1) - next_run).days)
+            add = timedelta(days=(add_months(local_next_run, 1) - local_next_run).days)
         elif self.schedule_type == self.BIMONTHLY:
-            add = timedelta(days=(add_months(next_run, 2) - next_run).days)
+            add = timedelta(days=(add_months(local_next_run, 2) - local_next_run).days)
         elif self.schedule_type == self.QUARTERLY:
-            add = timedelta(days=(add_months(next_run, 3) - next_run).days)
+            add = timedelta(days=(add_months(local_next_run, 3) - local_next_run).days)
         elif self.schedule_type == self.YEARLY:
-            add = timedelta(days=(add_years(next_run, 1) - next_run).days)
+            add = timedelta(days=(add_years(local_next_run, 1) - local_next_run).days)
 
         # add normal timedelta, we will correct this later based on timezone
         next_run += add
@@ -406,7 +416,7 @@ class Schedule(models.Model):
 
     def save(self, *args, **kwargs):
         if self.pk is None and self.schedule_type == self.CRON:
-            self.next_run = self.calculate_next_run()
+            self.next_run = self.calculate_next_run(localtime())
 
         return super().save(*args, **kwargs)
 
