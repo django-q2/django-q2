@@ -88,6 +88,9 @@ def worker(
         if not task.get("sync", False):
             close_old_django_connections()
         timer_value = task.pop("timeout", timeout)
+        if timer_value is None:
+            # timeout=None on a single task means no timeout, like the cluster setting
+            timer_value = -1
         # signal execution
         pre_execute.send(sender="django_q", func=f, task=task)
         # execute the payload
