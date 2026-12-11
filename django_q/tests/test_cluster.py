@@ -537,6 +537,7 @@ def test_timeout(broker, cluster_config_timeout, async_task_kwargs):
         (10, {"timeout": 5}),
         (1, {"timeout": 5}),
         (None, {"timeout": 5}),
+        (1, {"timeout": None}),
     ),
 )
 def test_timeout_task_finishes(broker, cluster_config_timeout, async_task_kwargs):
@@ -560,6 +561,30 @@ def test_timeout_task_finishes(broker, cluster_config_timeout, async_task_kwargs
     assert s.status() == Conf.STOPPED
     assert s.reincarnations == 0
     broker.delete_queue()
+
+
+@pytest.mark.parametrize("cluster_timeout", (10, None))
+def test_worker_task_timeout_none(cluster_timeout):
+    # timeout=None on a task overrides the cluster timeout with "no timeout"
+    task_queue = Queue()
+    result_queue = Queue()
+    task = {
+        "id": uuid()[1],
+        "name": "task_timeout_none",
+        "func": "math.floor",
+        "args": (1.5,),
+        "kwargs": {},
+        "started": timezone.now(),
+        "timeout": None,
+    }
+    task_queue.put(task)
+    task_queue.put("STOP")
+    timer = Value("f", -1)
+    worker(task_queue, result_queue, timer, cluster_timeout)
+    result = result_queue.get()
+    assert result["success"] is True
+    assert result["result"] == 1
+    assert timer.value == -1
 
 
 @pytest.mark.django_db
