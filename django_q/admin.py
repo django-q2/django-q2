@@ -1,7 +1,9 @@
 """Admin module for Django."""
 
 from django.contrib import admin
+from django.contrib.admin import forms
 from django.db.models.expressions import OuterRef, Subquery
+from django.forms.fields import ChoiceField
 from django.template.defaultfilters import truncatechars
 from django.urls import reverse
 from django.utils.html import format_html

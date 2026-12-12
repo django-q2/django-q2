@@ -4,9 +4,58 @@ from django.utils import timezone
 
 from django_q.conf import Conf
 from django_q.humanhash import uuid
-from django_q.models import Failure, OrmQ, Task
+from django_q.models import Failure, OrmQ, Schedule, Task
 from django_q.signing import SignedPackage
 from django_q.tasks import schedule
+
+
+@pytest.mark.django_db
+def test_schedule_choices_loaded_from_conf(admin_client, monkeypatch):
+    func_choices = (
+        ("django_q.tests.tasks.word_multiply", "Multiply"),
+        ("django_q.tests.tasks.word_count", "Count"),
+    )
+    hook_choices = (("django_q.tests.tasks.result_hook", "Result hook"),)
+
+    monkeypatch.setattr(Conf, "SCHEDULE_FUNC_CHOICES", func_choices)
+    monkeypatch.setattr(Conf, "SCHEDULE_HOOK_CHOICES", hook_choices)
+
+    monkeypatch.setattr(
+        Schedule._meta.get_field("func"), "choices", Conf.SCHEDULE_FUNC_CHOICES
+    )
+    monkeypatch.setattr(
+        Schedule._meta.get_field("hook"), "choices", Conf.SCHEDULE_HOOK_CHOICES
+    )
+
+    url = reverse("admin:django_q_schedule_add")
+
+    payload = {
+        "name": "Invalid Schedule",
+        "func": "django_q.tests.tasks.invalid_func",
+        "hook": "django_q.tests.tasks.invalid_hook",
+        "schedule_type": Schedule.ONCE,
+        "repeats": "-1",
+        "next_run_0": '2015-09-17',
+        "next_run_1": "14:31:51",
+        "_save": "Save",
+    }
+    response = admin_client.post(url, payload)
+    assert response.status_code == 200
+    assert "func" in response.context["adminform"].form.errors
+    assert "hook" in response.context["adminform"].form.errors
+    assert not Schedule.objects.filter(name="Invalid schedule").exists()
+
+    payload["name"] = "Valid schedule"
+    payload["func"] = "django_q.tests.tasks.word_multiply"
+    payload["hook"] = "django_q.tests.tasks.result_hook"
+
+    response = admin_client.post(url, payload)
+    assert response.status_code == 302
+    assert Schedule.objects.filter(
+        name="Valid schedule",
+        func="django_q.tests.tasks.word_multiply",
+        hook="django_q.tests.tasks.result_hook",
+    ).exists()
 
 
 @pytest.mark.django_db
