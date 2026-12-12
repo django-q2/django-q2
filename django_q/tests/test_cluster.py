@@ -147,6 +147,65 @@ def test_cluster_initial(broker):
     broker.delete_queue()
 
 
+def _wait_for_stop(stop_event, start_event, *args):
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    start_event.set()
+    stop_event.wait(30)
+
+
+@pytest.fixture
+def waiting_cluster(monkeypatch):
+    monkeypatch.setattr("django_q.cluster.Sentinel", _wait_for_stop)
+    handlers = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}
+    cluster = Cluster()
+    try:
+        cluster.start()
+        yield cluster
+    finally:
+        if cluster.sentinel.is_alive():
+            cluster.sentinel.terminate()
+            cluster.sentinel.join(timeout=2)
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="POSIX alarm")
+def test_stop_notification_after_waiter_exits(waiting_cluster):
+    """A broadcast SIGTERM can kill the sentinel just before the parent notifies it."""
+    cluster = waiting_cluster
+    cluster.sentinel.terminate()
+    cluster.sentinel.join(timeout=2)
+    assert not cluster.sentinel.is_alive()
+
+    def timeout(signum, frame):
+        pytest.fail("stop notification waited for a dead sentinel")
+
+    previous = signal.signal(signal.SIGALRM, timeout)
+    try:
+        signal.alarm(2)
+        cluster.stop_event.set()
+        assert cluster.stop_event.is_set()
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def test_signal_handler_only_requests_shutdown(waiting_cluster, monkeypatch):
+    def unexpected_stop():
+        pytest.fail("signal handler must not join the sentinel")
+
+    cluster = waiting_cluster
+    monkeypatch.setattr(cluster, "stop", unexpected_stop)
+    cluster.sig_handler(signal.SIGINT, None)
+    cluster.sig_handler(signal.SIGTERM, None)
+    cluster.sentinel.join(timeout=2)
+    assert cluster.sentinel.exitcode == 0
+    assert cluster.stop_event.is_set()
+    assert cluster.has_stopped
+    assert not cluster.is_running
+    assert not cluster.is_stopping
+
+
 class TestEarlyClusterStop:
     sentinel_event = Event()
     test_event = Event()
