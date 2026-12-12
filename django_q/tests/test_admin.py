@@ -4,9 +4,72 @@ from django.utils import timezone
 
 from django_q.conf import Conf
 from django_q.humanhash import uuid
-from django_q.models import Failure, OrmQ, Task
+from django_q.models import Failure, OrmQ, Schedule, Task
 from django_q.signing import SignedPackage
 from django_q.tasks import schedule
+
+
+@pytest.mark.django_db
+def test_invalid_schedule_func_choice_rejected(admin_client, monkeypatch):
+    func_choices = {
+        "django_q.tests.tasks.word_multiply": "Word Multiply",
+        "django_q.tests.tasks.word_count": "Word Count",
+    }
+    hook_choices = {"django_q.tests.tasks.result_hook": "Result Hook"}
+
+    monkeypatch.setattr(Conf, "SCHEDULE_FUNC_CHOICES", func_choices)
+    monkeypatch.setattr(Conf, "SCHEDULE_HOOK_CHOICES", hook_choices)
+
+    url = reverse("admin:django_q_schedule_add")
+
+    payload = {
+        "name": "Invalid Schedule",
+        "func": "django_q.tests.tasks.invalid_func",
+        "hook": "django_q.tests.tasks.invalid_hook",
+        "schedule_type": Schedule.ONCE,
+        "repeats": "-1",
+        "next_run_0": '2015-09-17',
+        "next_run_1": "14:31:51",
+        "_save": "Save",
+    }
+    response = admin_client.post(url, payload)
+    assert response.status_code == 200
+    assert "func" in response.context["adminform"].form.errors
+    assert "hook" in response.context["adminform"].form.errors
+    assert not Schedule.objects.filter(name="Invalid schedule").exists()
+
+
+@pytest.mark.django_db
+def test_valid_schedule_func_choice_accepted(admin_client, monkeypatch):
+    func_choices = {
+        "django_q.tests.tasks.word_multiply": "Word Multiply",
+        "django_q.tests.tasks.word_count": "Word Count",
+    }
+    hook_choices = {"django_q.tests.tasks.result_hook": "Result Hook"}
+
+    monkeypatch.setattr(Conf, "SCHEDULE_FUNC_CHOICES", func_choices)
+    monkeypatch.setattr(Conf, "SCHEDULE_HOOK_CHOICES", hook_choices)
+
+    url = reverse("admin:django_q_schedule_add")
+
+    payload = {
+        "name": "Valid Schedule",
+        "func": "django_q.tests.tasks.word_multiply",
+        "hook": "django_q.tests.tasks.result_hook",
+        "schedule_type": Schedule.ONCE,
+        "repeats": "-1",
+        "next_run_0": "2015-09-17",
+        "next_run_1": "14:31:51",
+        "_save": "Save",
+    }
+
+    response = admin_client.post(url, payload)
+    assert response.status_code == 302
+    assert Schedule.objects.filter(
+        name="Valid Schedule",
+        func="django_q.tests.tasks.word_multiply",
+        hook="django_q.tests.tasks.result_hook",
+    ).exists()
 
 
 @pytest.mark.django_db

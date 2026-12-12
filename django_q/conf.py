@@ -271,6 +271,9 @@ class Conf:
     if settings.USE_TZ:
         TIME_ZONE = conf.get("time_zone", settings.TIME_ZONE)
 
+    SCHEDULE_FUNC_CHOICES = conf.get("schedule_func_choices")
+    SCHEDULE_HOOK_CHOICES = conf.get("schedule_hook_choices")
+
 
 # logger
 logger = logging.getLogger("django-q")

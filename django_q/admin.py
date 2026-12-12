@@ -1,7 +1,10 @@
 """Admin module for Django."""
 
+from django import forms
 from django.contrib import admin
+from django.contrib.admin import forms
 from django.db.models.expressions import OuterRef, Subquery
+from django.forms.widgets import Select
 from django.template.defaultfilters import truncatechars
 from django.urls import reverse
 from django.utils.html import format_html
@@ -10,6 +13,20 @@ from django.utils.translation import gettext_lazy as _
 from django_q.conf import Conf, croniter
 from django_q.models import Failure, OrmQ, Schedule, Success, Task
 from django_q.tasks import async_task
+
+
+class ScheduleAdminForm(forms.ModelForm):
+    class Meta:
+        model = Schedule
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        if Conf.SCHEDULE_FUNC_CHOICES:
+            self.fields["func"].widget = Select(choices=Conf.SCHEDULE_FUNC_CHOICES)
+        if Conf.SCHEDULE_HOOK_CHOICES:
+            self.fields["hook"].widget = Select(choices=Conf.SCHEDULE_HOOK_CHOICES)
 
 
 def resubmit_task(model_admin, request, queryset):
@@ -99,6 +116,8 @@ class FailAdmin(admin.ModelAdmin):
 
 class ScheduleAdmin(admin.ModelAdmin):
     """model admin for schedules"""
+
+    form = ScheduleAdminForm
 
     list_display = (
         "id",

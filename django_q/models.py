@@ -15,7 +15,7 @@ from django.utils.translation import gettext_lazy as _
 from picklefield import PickledObjectField
 
 # Local
-from django_q.conf import croniter
+from django_q.conf import croniter, Conf
 from django_q.signing import SignedPackage
 from django_q.utils import add_months, add_years, localtime
 
@@ -236,6 +236,16 @@ def validate_kwarg(value):
     return value.isidentifier() and not iskeyword(value)
 
 
+def validate_func(value):
+    if Conf.SCHEDULE_FUNC_CHOICES and value not in Conf.SCHEDULE_FUNC_CHOICES:
+        raise ValidationError(_("Function is not in Conf.SCHEDULE_FUNC_CHOICES"))
+
+
+def validate_hook(value):
+    if Conf.SCHEDULE_HOOK_CHOICES and value not in Conf.SCHEDULE_HOOK_CHOICES:
+        raise ValidationError(_("Hook is not in Conf.SCHEDULE_HOOK_CHOICES"))
+
+
 class Schedule(models.Model):
     name = models.CharField(
         max_length=100,
@@ -247,6 +257,7 @@ class Schedule(models.Model):
     func = models.CharField(
         max_length=256,
         verbose_name=_("Function"),
+        validators=[validate_func],
         help_text=_("e.g. module.tasks.function"),
     )
     hook = models.CharField(
@@ -254,6 +265,7 @@ class Schedule(models.Model):
         null=True,
         blank=True,
         verbose_name=_("Hook"),
+        validators=[validate_hook],
         help_text=_("e.g. module.tasks.result_function"),
     )
     args = models.TextField(
