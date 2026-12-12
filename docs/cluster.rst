@@ -26,7 +26,7 @@ You should see the cluster starting ::
     10:57:40 [Q] INFO Q Cluster freddie-uncle-twenty-ten running.
 
 
-Stopping the cluster with ctrl-c or either the ``SIGTERM`` and ``SIGKILL`` signals, will initiate the :ref:`stop_procedure`::
+Pressing Ctrl-C or sending ``SIGTERM`` to the cluster parent initiates the :ref:`stop_procedure`::
 
     16:44:12 [Q] INFO Q Cluster freddie-uncle-twenty-ten stopping.
     16:44:12 [Q] INFO Process-eac052c646b2459797cee98bdb84c85d stopping cluster processes
@@ -151,7 +151,8 @@ Reference
 
     .. py:attribute:: stop_event
 
-    A :class:`multiprocessing.Event` used to instruct the :ref:`sentinel` to initiate the :ref:`stop_procedure`
+    A one-shot event used to instruct the :ref:`sentinel` to initiate the :ref:`stop_procedure`.
+    It supports ``set()``, ``is_set()`` and ``wait(timeout)``. Each cluster start creates a new event.
 
     .. py:attribute:: is_starting
 
