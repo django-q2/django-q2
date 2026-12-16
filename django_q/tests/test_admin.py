@@ -28,7 +28,7 @@ def test_invalid_schedule_func_choice_rejected(admin_client, monkeypatch):
         "hook": "django_q.tests.tasks.invalid_hook",
         "schedule_type": Schedule.ONCE,
         "repeats": "-1",
-        "next_run_0": '2015-09-17',
+        "next_run_0": "2015-09-17",
         "next_run_1": "14:31:51",
         "_save": "Save",
     }

@@ -2,7 +2,6 @@
 
 from django import forms
 from django.contrib import admin
-from django.contrib.admin import forms
 from django.db.models.expressions import OuterRef, Subquery
 from django.forms.widgets import Select
 from django.template.defaultfilters import truncatechars
