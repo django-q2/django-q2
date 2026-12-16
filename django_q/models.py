@@ -15,7 +15,7 @@ from django.utils.translation import gettext_lazy as _
 from picklefield import PickledObjectField
 
 # Local
-from django_q.conf import croniter, Conf
+from django_q.conf import Conf, croniter
 from django_q.signing import SignedPackage
 from django_q.utils import add_months, add_years, localtime
 
