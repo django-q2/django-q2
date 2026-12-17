@@ -6,6 +6,7 @@ from time import sleep, time
 
 # django
 from django.db import IntegrityError
+from django.db.models import QuerySet
 from django.utils import timezone
 
 # local
@@ -447,6 +448,9 @@ def async_iter(func, args_iter, **kwargs):
     """
     enqueues a function with iterable arguments
     """
+    if isinstance(args_iter, QuerySet):
+        # Django treats a QuerySet assigned to Task.args as a SQL subquery.
+        args_iter = list(args_iter)
     iter_count = len(args_iter)
     iter_group = uuid()[1]
     # clean up the kwargs

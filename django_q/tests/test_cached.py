@@ -6,6 +6,7 @@ import pytest
 
 from django_q.brokers import get_broker
 from django_q.conf import Conf
+from django_q.models import Schedule
 from django_q.monitor import monitor
 from django_q.pusher import pusher
 from django_q.queues import Queue
@@ -128,6 +129,20 @@ def test_iter(broker):
     assert i.result() is None
     i.run()
     assert len(i.result()) == 5
+
+
+@pytest.mark.django_db
+def test_iter_queryset_arguments(broker):
+    first = Schedule.objects.create(func="math.floor")
+    second = Schedule.objects.create(func="math.floor")
+    ids = Schedule.objects.order_by("-pk").values_list("pk", flat=True)
+
+    task_id = async_iter("operator.neg", ids, sync=True, broker=broker)
+
+    task = fetch(task_id)
+    assert task is not None
+    assert task.args == [second.pk, first.pk]
+    assert task.result == [-second.pk, -first.pk]
 
 
 def _sleeping_func(_):
