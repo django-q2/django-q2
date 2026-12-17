@@ -52,7 +52,7 @@ Overrides the result backend's save setting for this task.
 
 timeout
 """""""
-Overrides the cluster's timeout setting for this task.
+Overrides the cluster's timeout setting for this task. Use ``None`` to let this task run without a timeout.
 
 See :ref:`retry` for details how to set values for timeout.
 
