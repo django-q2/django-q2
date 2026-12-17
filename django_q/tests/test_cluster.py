@@ -563,6 +563,7 @@ def test_timeout_task_finishes(broker, cluster_config_timeout, async_task_kwargs
     broker.delete_queue()
 
 
+@pytest.mark.django_db
 @pytest.mark.parametrize("cluster_timeout", (10, None))
 def test_worker_task_timeout_none(cluster_timeout):
     # timeout=None on a task overrides the cluster timeout with "no timeout"
