@@ -15,7 +15,7 @@ from django.utils.translation import gettext_lazy as _
 from picklefield import PickledObjectField
 
 # Local
-from django_q.conf import croniter
+from django_q.conf import Conf, croniter
 from django_q.signing import SignedPackage
 from django_q.utils import add_months, add_years, localtime
 
@@ -247,6 +247,7 @@ class Schedule(models.Model):
     func = models.CharField(
         max_length=256,
         verbose_name=_("Function"),
+        choices=Conf.SCHEDULE_FUNC_CHOICES,
         help_text=_("e.g. module.tasks.function"),
     )
     hook = models.CharField(
@@ -254,6 +255,7 @@ class Schedule(models.Model):
         null=True,
         blank=True,
         verbose_name=_("Hook"),
+        choices=Conf.SCHEDULE_HOOK_CHOICES,
         help_text=_("e.g. module.tasks.result_function"),
     )
     args = models.TextField(
