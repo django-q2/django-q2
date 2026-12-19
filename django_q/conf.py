@@ -6,6 +6,7 @@ from copy import deepcopy
 from multiprocessing import cpu_count
 from warnings import warn
 
+from django import VERSION as DJANGO_VERSION
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext_lazy as _
@@ -17,6 +18,7 @@ if sys.version_info < (3, 10):
     from importlib_metadata import entry_points
 else:
     from importlib.metadata import entry_points
+
 
 # optional
 try:
@@ -50,10 +52,22 @@ class Conf:
     Configuration class
     """
 
+    SUPPORTS_TASK_BACKEND = DJANGO_VERSION >= (6, 0)
+
     try:
         conf = settings.Q_CLUSTER.copy()
     except AttributeError:
         conf = {}
+
+    _TASKS = getattr(settings, "TASKS", {}) if SUPPORTS_TASK_BACKEND else {}
+    _Q2_TASK_BACKEND = "django_q.backend.task_backend.DjangoQ2Backend"
+
+    for _backend in _TASKS.values():
+        _options = _backend.get("OPTIONS")
+        if _backend.get("BACKEND") == _Q2_TASK_BACKEND and _options:
+            conf = _options.copy()
+            # the first matching entry wins
+            break
 
     _Q_CLUSTER_NAME = os.getenv("Q_CLUSTER_NAME")
     if (
