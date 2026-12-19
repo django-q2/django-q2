@@ -59,17 +59,18 @@ class Conf:
     except AttributeError:
         conf = {}
 
-    _Q_CLUSTER_NAME = os.getenv("Q_CLUSTER_NAME")
+    _TASKS = getattr(settings, "TASKS", {}) if SUPPORTS_TASK_BACKEND else {}
+    _Q2_TASK_BACKEND = "django_q.backend.task_backend.DjangoQ2Backend"
 
+    for _backend in _TASKS.values():
+        _options = _backend.get("OPTIONS")
+        if _backend.get("BACKEND") == _Q2_TASK_BACKEND and _options:
+            conf = _options.copy()
+            # the first matching entry wins
+            break
+
+    _Q_CLUSTER_NAME = os.getenv("Q_CLUSTER_NAME")
     if (
-        SUPPORTS_TASK_BACKEND
-        and isinstance(settings.TASKS, dict)
-        and _Q_CLUSTER_NAME in settings.TASKS.keys()
-    ):
-        task_specific = settings.TASKS[_Q_CLUSTER_NAME]
-        task_options = task_specific.get("OPTIONS", {})
-        conf.update(task_options)
-    elif (
         _Q_CLUSTER_NAME
         and _Q_CLUSTER_NAME != conf.get("name")
         and _Q_CLUSTER_NAME != conf.get("cluster_name")
