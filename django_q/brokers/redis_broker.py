@@ -19,10 +19,15 @@ def _connection_kwargs(conf: dict) -> dict:
     now rejects them with a TypeError, so map them across here.
     """
     kwargs = dict(conf)
-    if "charset" in kwargs:
-        kwargs.setdefault("encoding", kwargs.pop("charset"))
-    if "errors" in kwargs:
-        kwargs.setdefault("encoding_errors", kwargs.pop("errors"))
+    # A legacy key set to None meant "leave redis-py's default alone", so drop
+    # it rather than passing None on as the encoding, which redis-py rejects.
+    for legacy, current in (
+        ("charset", "encoding"),
+        ("errors", "encoding_errors"),
+    ):
+        value = kwargs.pop(legacy, None)
+        if value is not None:
+            kwargs.setdefault(current, value)
     return kwargs
 
 

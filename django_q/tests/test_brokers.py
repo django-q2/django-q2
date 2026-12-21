@@ -380,3 +380,30 @@ def test_redis_connection_accepts_legacy_charset_and_errors(monkeypatch):
     assert kwargs["encoding_errors"] == "strict"
     assert "charset" not in kwargs
     assert "errors" not in kwargs
+
+
+def test_redis_connection_ignores_legacy_none_encoding(monkeypatch):
+    # charset=None and errors=None used to mean "keep the client's default",
+    # so they must be dropped rather than passed on as encoding=None
+    from django_q.brokers.redis_broker import Redis as RedisBroker
+
+    monkeypatch.setattr(Conf, "DJANGO_REDIS", None)
+    monkeypatch.setattr(
+        Conf,
+        "REDIS",
+        {
+            "host": REDIS_HOST,
+            "port": 6379,
+            "db": 0,
+            "charset": None,
+            "errors": None,
+        },
+    )
+
+    connection = RedisBroker.get_connection()
+
+    kwargs = connection.connection_pool.connection_kwargs
+    assert kwargs["encoding"] == "utf-8"
+    assert kwargs["encoding_errors"] == "strict"
+    assert "charset" not in kwargs
+    assert "errors" not in kwargs
