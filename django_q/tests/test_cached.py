@@ -3,10 +3,11 @@ from copy import deepcopy
 from multiprocessing import Event, Value
 
 import pytest
+from django.core.cache.backends.locmem import LocMemCache
 
-from django_q.brokers import get_broker
+from django_q.brokers import Broker, get_broker
 from django_q.conf import Conf
-from django_q.monitor import monitor
+from django_q.monitor import monitor, save_cached
 from django_q.pusher import pusher
 from django_q.queues import Queue
 from django_q.tasks import (
@@ -23,6 +24,7 @@ from django_q.tasks import (
     fetch_group,
     result,
     result_group,
+    result_group_cached,
 )
 from django_q.worker import worker
 
@@ -31,6 +33,29 @@ from django_q.worker import worker
 def broker(monkeypatch):
     monkeypatch.setattr(Conf, "DJANGO_REDIS", "default")
     return get_broker()
+
+
+def test_active_group_drops_expired_results(monkeypatch):
+    broker = Broker("active")
+    broker.cache = LocMemCache("active-group", {})
+    broker.cache.clear()
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+
+    # Each write renews the index, but individual results expire after 10s.
+    for i in range(6):
+        now += 6
+        task = {
+            "id": str(i),
+            "group": "scheduled",
+            "cached": 10,
+            "success": True,
+            "result": i,
+        }
+        save_cached(task, broker)
+
+    assert broker.cache.get("active:scheduled:keys") == ["active:4", "active:5"]
+    assert result_group_cached("scheduled", broker=broker) == [4, 5]
 
 
 @pytest.mark.django_db
