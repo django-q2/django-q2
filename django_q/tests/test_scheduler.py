@@ -525,6 +525,19 @@ def test_monthly_schedule_keeps_the_local_day():
     )
 
 
+@pytest.mark.parametrize("year", [2023, 2024])
+def test_yearly_schedule_keeps_local_time_across_dst(year):
+    # March 30 at noon in Amsterdam is in summer time in 2023 and 2025,
+    # but in standard time in 2024.
+    amsterdam = ZoneInfo("Europe/Amsterdam")
+    schedule = Schedule(func="math.sqrt", schedule_type=Schedule.YEARLY)
+    start = datetime(year, 3, 30, 12, tzinfo=amsterdam).astimezone(ZoneInfo("UTC"))
+
+    assert schedule.calculate_next_run(start) == datetime(
+        year + 1, 3, 30, 12, tzinfo=amsterdam
+    )
+
+
 def test_localtime():
     assert not is_naive(localtime())
 

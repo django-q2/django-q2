@@ -382,8 +382,8 @@ class Schedule(models.Model):
         # add normal timedelta, we will correct this later based on timezone
         next_run += add
 
-        # DST differencers don't matter with minutes, hourly or yearly, so skip those
-        if self.schedule_type not in [self.MINUTES, self.HOURLY, self.YEARLY]:
+        # Only minute and hourly schedules use fixed elapsed intervals.
+        if self.schedule_type not in [self.MINUTES, self.HOURLY]:
             # Get localtimes and then remove the tzinfo, so we can get the actual difference
             current_next_run = localtime(next_run - add).replace(tzinfo=None)
             new_next_run = localtime(next_run).replace(tzinfo=None)
