@@ -4,7 +4,7 @@ import os
 import signal
 import socket
 import uuid
-from multiprocessing import Event, Process, Value, current_process
+from multiprocessing import Event, Pipe, Process, Value, current_process
 from time import sleep
 
 # Django
@@ -47,6 +47,30 @@ def get_mp_context():
         return multiprocessing.get_context()
 
 
+class _StopEvent:
+    """One-shot notification from the cluster to its sentinel."""
+
+    def __init__(self):
+        # Event.set() waits for registered sleepers to acknowledge the wakeup.
+        # A sentinel killed by a group SIGTERM can never do that. Keep both
+        # ends in the parent so sending also works after the sentinel exits.
+        self._reader, self._writer = Pipe(duplex=False)
+        self._sent = False
+
+    def set(self):
+        # Only the parent writes, once, into an empty pipe. Never consume the
+        # message: subsequent waits and status checks must stay ready.
+        if not self._sent:
+            self._sent = True
+            self._writer.send_bytes(b"\x00")
+
+    def wait(self, timeout=None):
+        return self._reader.poll(timeout)
+
+    def is_set(self):
+        return self.wait(0)
+
+
 class Cluster:
     def __init__(self, broker: Broker = None):
         # Cluster do not need an init or default broker except for testing,
@@ -66,7 +90,7 @@ class Cluster:
         if setproctitle:
             setproctitle.setproctitle(f"qcluster {current_process().name} {self.name}")
         # Start Sentinel
-        self.stop_event = Event()
+        self.stop_event = _StopEvent()
         self.start_event = Event()
         self.sentinel = get_mp_context().Process(
             target=Sentinel,
@@ -81,16 +105,12 @@ class Cluster:
         )
         self.sentinel.start()
         logger.info(_("Q Cluster %(name)s starting.") % {"name": self.name})
-        # Wait for the sentinel to set start_event by polling the event's state. We
-        # cannot call wait() as that will deadlock if a signal is received while blocked
-        # in wait(), as the sentinel will block in start_event.set() while this process
-        # is blocked in sentinel.join(). It is also necessary to check for start_event
-        # being set to None by the signal handler.
+        # Poll so we also notice a sentinel that exits before it signals readiness.
         while self.start_event and not self.start_event.is_set():
             # While waiting for the sentinel to start, also check for sentinel premature
             # death
             if not self.sentinel.is_alive():
-                if self.sentinel.exitcode == 0:
+                if self.sentinel.exitcode == 0 or self.stop_event.is_set():
                     # the cluster was stopped via SIGTERM/SIGINT and sentinel early
                     # termination was intentional -- exit quietly
                     break
@@ -106,10 +126,15 @@ class Cluster:
                     f"with code {self.sentinel.exitcode}"
                 )
             sleep(0.1)
+        if self.stop_event and self.stop_event.is_set():
+            # Finish a shutdown requested during startup outside the handler.
+            self.stop()
         return self.pid
 
     def stop(self) -> bool:
-        if not self.sentinel.is_alive():
+        if self.stop_event is None or (
+            not self.sentinel.is_alive() and not self.stop_event.is_set()
+        ):
             return False
         logger.info(_("Q Cluster %(name)s stopping.") % {"name": self.name})
         self.stop_event.set()
@@ -120,14 +145,9 @@ class Cluster:
         return True
 
     def sig_handler(self, signum, frame):
-        logger.debug(
-            _("%(name)s got signal %(signal)s")
-            % {
-                "name": current_process().name,
-                "signal": Conf.SIGNAL_NAMES.get(signum, "UNKNOWN"),
-            }
-        )
-        self.stop()
+        # Don't log, acquire multiprocessing locks or join an interrupted process.
+        if self.stop_event is not None:
+            self.stop_event.set()
 
     @property
     def stat(self) -> Status:
@@ -141,24 +161,28 @@ class Cluster:
 
     @property
     def is_starting(self) -> bool:
-        return self.stop_event and self.start_event and not self.start_event.is_set()
-
-    @property
-    def is_running(self) -> bool:
-        return self.stop_event and self.start_event and self.start_event.is_set()
-
-    @property
-    def is_stopping(self) -> bool:
         return (
-            self.stop_event
-            and self.start_event
-            and self.start_event.is_set()
-            and self.stop_event.is_set()
+            self.start_event is not None
+            and not self.has_stopped
+            and not self.start_event.is_set()
         )
 
     @property
+    def is_running(self) -> bool:
+        return (
+            self.start_event is not None
+            and not self.has_stopped
+            and self.start_event.is_set()
+        )
+
+    @property
+    def is_stopping(self) -> bool:
+        return self.is_running and self.stop_event.is_set()
+
+    @property
     def has_stopped(self) -> bool:
-        return self.start_event is None and self.stop_event is None and self.sentinel
+        # A signal requests shutdown without joining or clearing the events.
+        return self.sentinel is not None and self.sentinel.exitcode is not None
 
 
 class Sentinel:
