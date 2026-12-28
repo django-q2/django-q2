@@ -49,16 +49,22 @@ def scheduler(broker: Broker = None):
                 if s.kwargs:
                     try:
                         # first try the dict syntax
-                        kwargs = ast.literal_eval(s.kwargs)
+                        parsed_kwargs = ast.literal_eval(s.kwargs)
                     except (SyntaxError, ValueError):
+                        parsed_kwargs = None
+                    if isinstance(parsed_kwargs, dict) and all(
+                        isinstance(key, str) for key in parsed_kwargs
+                    ):
+                        kwargs = parsed_kwargs
+                    else:
                         # else use the kwargs syntax
                         try:
-                            parsed_kwargs = (
+                            parsed_keywords = (
                                 ast.parse(f"f({s.kwargs})").body[0].value.keywords
                             )
                             kwargs = {
                                 kwarg.arg: ast.literal_eval(kwarg.value)
-                                for kwarg in parsed_kwargs
+                                for kwarg in parsed_keywords
                             }
                         except (SyntaxError, ValueError):
                             kwargs = {}
@@ -68,6 +74,8 @@ def scheduler(broker: Broker = None):
                     if type(args) is not tuple:
                         args = (args,)
                 q_options = kwargs.get("q_options", {})
+                if not isinstance(q_options, dict):
+                    q_options = {}
                 if s.intended_date_kwarg:
                     kwargs[s.intended_date_kwarg] = s.next_run.isoformat()
                 if s.hook:
