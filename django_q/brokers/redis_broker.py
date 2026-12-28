@@ -10,6 +10,27 @@ except ImportError:
     django_redis = None
 
 
+def _connection_kwargs(conf: dict) -> dict:
+    """Translate configuration keys that redis-py 6 renamed.
+
+    redis-py 6.0 removed the ``charset`` and ``errors`` keyword arguments in
+    favour of ``encoding`` and ``encoding_errors``. Configurations written
+    against the older documentation still pass the old names, and redis-py
+    now rejects them with a TypeError, so map them across here.
+    """
+    kwargs = dict(conf)
+    # A legacy key set to None meant "leave redis-py's default alone", so drop
+    # it rather than passing None on as the encoding, which redis-py rejects.
+    for legacy, current in (
+        ("charset", "encoding"),
+        ("errors", "encoding_errors"),
+    ):
+        value = kwargs.pop(legacy, None)
+        if value is not None:
+            kwargs.setdefault(current, value)
+    return kwargs
+
+
 class Redis(Broker):
     def __init__(self, list_key: str = None):
         list_key = list_key or Conf.CLUSTER_NAME
@@ -63,4 +84,4 @@ class Redis(Broker):
             return django_redis.get_redis_connection(Conf.DJANGO_REDIS)
         if isinstance(Conf.REDIS, str):
             return redis.from_url(Conf.REDIS)
-        return redis.StrictRedis(**Conf.REDIS)
+        return redis.StrictRedis(**_connection_kwargs(Conf.REDIS))

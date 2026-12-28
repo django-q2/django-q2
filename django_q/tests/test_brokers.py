@@ -353,3 +353,57 @@ def test_mongo(monkeypatch):
     broker.purge_queue()
     broker.delete_queue()
     assert broker.queue_size() == 0
+
+
+def test_redis_connection_accepts_legacy_charset_and_errors(monkeypatch):
+    # redis-py 6 removed the charset and errors keyword arguments, but the
+    # documented redis configuration still uses them
+    from django_q.brokers.redis_broker import Redis as RedisBroker
+
+    monkeypatch.setattr(Conf, "DJANGO_REDIS", None)
+    monkeypatch.setattr(
+        Conf,
+        "REDIS",
+        {
+            "host": REDIS_HOST,
+            "port": 6379,
+            "db": 0,
+            "charset": "utf-8",
+            "errors": "strict",
+        },
+    )
+
+    connection = RedisBroker.get_connection()
+
+    kwargs = connection.connection_pool.connection_kwargs
+    assert kwargs["encoding"] == "utf-8"
+    assert kwargs["encoding_errors"] == "strict"
+    assert "charset" not in kwargs
+    assert "errors" not in kwargs
+
+
+def test_redis_connection_ignores_legacy_none_encoding(monkeypatch):
+    # charset=None and errors=None used to mean "keep the client's default",
+    # so they must be dropped rather than passed on as encoding=None
+    from django_q.brokers.redis_broker import Redis as RedisBroker
+
+    monkeypatch.setattr(Conf, "DJANGO_REDIS", None)
+    monkeypatch.setattr(
+        Conf,
+        "REDIS",
+        {
+            "host": REDIS_HOST,
+            "port": 6379,
+            "db": 0,
+            "charset": None,
+            "errors": None,
+        },
+    )
+
+    connection = RedisBroker.get_connection()
+
+    kwargs = connection.connection_pool.connection_kwargs
+    assert kwargs["encoding"] == "utf-8"
+    assert kwargs["encoding_errors"] == "strict"
+    assert "charset" not in kwargs
+    assert "errors" not in kwargs

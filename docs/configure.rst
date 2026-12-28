@@ -220,11 +220,15 @@ Connection settings for Redis. Defaults::
             'db': 0,
             'password': None,
             'socket_timeout': None,
-            'charset': 'utf-8',
-            'errors': 'strict',
+            'encoding': 'utf-8',
+            'encoding_errors': 'strict',
             'unix_socket_path': None
         }
     }
+
+The ``encoding`` and ``encoding_errors`` settings are passed to the Redis client. Configurations that still use the
+older ``charset`` and ``errors`` names keep working: they are translated to ``encoding`` and ``encoding_errors``
+before the client is created.
 
 It's also possible to use a Redis connection URI::
 
