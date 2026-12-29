@@ -233,7 +233,12 @@ def validate_cron(value):
 
 
 def validate_kwarg(value):
-    return value.isidentifier() and not iskeyword(value)
+    if not value.isidentifier() or iskeyword(value):
+        raise ValidationError(
+            _("%(value)s is not a valid keyword argument name"),
+            params={"value": value},
+            code="invalid_kwarg",
+        )
 
 
 class Schedule(models.Model):

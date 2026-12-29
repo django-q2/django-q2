@@ -580,3 +580,13 @@ def test_cron_calculate_next_run_uses_base_not_now():
     # old code ignored the base and always used now() here
     base = localtime().replace(microsecond=0) - timedelta(hours=1)
     assert schedule.calculate_next_run(base) == base + timedelta(seconds=1)
+
+
+@pytest.mark.parametrize(
+    "intended_date_kwarg", ["not an identifier", "class", "123abc"]
+)
+def test_intended_schedule_kwarg_must_be_valid_identifier(intended_date_kwarg):
+    schedule = Schedule(func="math.copysign", intended_date_kwarg=intended_date_kwarg)
+    with pytest.raises(ValidationError) as exc_info:
+        schedule.full_clean()
+    assert "intended_date_kwarg" in exc_info.value.message_dict
