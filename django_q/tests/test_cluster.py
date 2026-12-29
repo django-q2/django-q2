@@ -698,6 +698,26 @@ def test_save_limit_prunes_on_write_db(broker, monkeypatch):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    "save_limit, options", [(-1, {}), (250, {"save": False})], ids=["limit", "option"]
+)
+def test_chain_continues_when_success_is_not_saved(
+    broker, monkeypatch, save_limit, options
+):
+    broker.list_key = "test_chain_not_saved:q"
+    broker.delete_queue()
+    monkeypatch.setattr(Conf, "SAVE_LIMIT", save_limit)
+    package = _success_package(timezone.now())
+    package.update(options, sync=False, chain=["django_q.tests.tasks.hello"])
+
+    save_task(package, broker)
+
+    assert broker.queue_size() == 1
+    assert not Task.objects.exists()
+    broker.delete_queue()
+
+
+@pytest.mark.django_db
 def test_save_limit_per_func_keeps_newest(broker, monkeypatch):
     monkeypatch.setattr(Conf, "SAVE_LIMIT", 3)
     monkeypatch.setattr(Conf, "SAVE_LIMIT_PER", "func")

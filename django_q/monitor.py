@@ -81,18 +81,18 @@ def save_task(task, broker: Broker):
     :param task: the task package
     :type broker: brokers.Broker
     """
-    # SAVE LIMIT < 0 : Don't save success
-    if not task.get("save", Conf.SAVE_LIMIT >= 0) and task["success"]:
-        return
     # enqueues next in a chain
     if task.get("chain", None):
         async_chain(
             task["chain"],
-            group=task["group"],
-            cached=task["cached"],
-            sync=task["sync"],
+            group=task.get("group"),
+            cached=task.get("cached", False),
+            sync=task.get("sync", False),
             broker=broker,
         )
+    # SAVE LIMIT < 0 : Don't save success
+    if not task.get("save", Conf.SAVE_LIMIT >= 0) and task["success"]:
+        return
     if not task.get("sync", False):
         close_old_django_connections()
 
