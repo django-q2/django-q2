@@ -208,7 +208,17 @@ def save_cached(task, broker: Broker):
                 broker.cache.delete_many(group_list)
                 broker.cache.delete_many([group_key, group_args])
                 return
-            # save the group list
+
+        # Publish the result before another writer can see its key in the group.
+        broker.cache.set(task_key, SignedPackage.dumps(task), timeout)
+        if group:
+            if timeout is not None and not iter_count:
+                # With a shared TTL, the oldest results expire first. Check at
+                # most two keys so we can shrink a backlog without scanning it.
+                for key in group_list[:2]:
+                    if key in broker.cache:
+                        break
+                    group_list.pop(0)
             group_list.append(task_key)
             broker.cache.set(group_key, group_list, timeout)
             # async_task next in a chain
@@ -220,7 +230,5 @@ def save_cached(task, broker: Broker):
                     sync=task["sync"],
                     broker=broker,
                 )
-        # save the task
-        broker.cache.set(task_key, SignedPackage.dumps(task), timeout)
     except Exception:
         logger.exception("Could not save task result")
