@@ -34,6 +34,24 @@ def broker(monkeypatch):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.parametrize("read_group", [result_group, fetch_group])
+def test_group_already_exceeds_count(monkeypatch, cached, read_group):
+    group = f"completed_{read_group.__name__}"
+    for value in (1, 2):
+        async_task("math.floor", value, group=group, cached=cached, sync=True)
+
+    def unexpected_sleep(seconds):
+        pytest.fail("Both tasks have already completed")
+
+    monkeypatch.setattr("django_q.tasks.sleep", unexpected_sleep)
+    try:
+        assert len(read_group(group, count=1, cached=cached)) == 2
+    finally:
+        delete_group(group, tasks=True, cached=cached)
+
+
+@pytest.mark.django_db
 def test_cached(broker):
     broker.purge_queue()
     broker.cache.clear()
