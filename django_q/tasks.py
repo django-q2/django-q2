@@ -178,7 +178,8 @@ def result_group(group_id, failures=False, wait=0, count=None, cached=Conf.CACHE
 
     :param str group_id: the group id
     :param bool failures: set to True to include failures
-    :param int count: Block until there are this many results in the group
+    :param int count: Block until at least this many tasks have finished,
+        including failures even when omitted from the return value
     :param bool cached: run this against the cache backend
     :return: list or results
     """
@@ -188,7 +189,7 @@ def result_group(group_id, failures=False, wait=0, count=None, cached=Conf.CACHE
     if count:
         while True:
             if (
-                count_group(group_id) == count
+                count_group(group_id, cached=False) >= count
                 or wait
                 and (time() - start) * 1000 >= wait >= 0
             ):
@@ -213,7 +214,7 @@ def result_group_cached(group_id, failures=False, wait=0, count=None, broker=Non
     if count:
         while True:
             if (
-                count_group_cached(group_id) == count
+                (count_group_cached(group_id, broker=broker) or 0) >= count
                 or wait
                 and (time() - start) * 1000 >= wait > 0
             ):
@@ -292,6 +293,8 @@ def fetch_group(group_id, failures=True, wait=0, count=None, cached=Conf.CACHED)
 
     :param str group_id: the group id
     :param bool failures: set to False to exclude failures
+    :param int count: Block until at least this many tasks have finished,
+        including failures even when omitted from the return value
     :param bool cached: run this against the cache backend
     :return: list of Tasks
     """
@@ -301,7 +304,7 @@ def fetch_group(group_id, failures=True, wait=0, count=None, cached=Conf.CACHED)
     if count:
         while True:
             if (
-                count_group(group_id) == count
+                count_group(group_id, cached=False) >= count
                 or wait
                 and (time() - start) * 1000 >= wait >= 0
             ):
@@ -326,7 +329,7 @@ def fetch_group_cached(group_id, failures=True, wait=0, count=None, broker=None)
     if count:
         while True:
             if (
-                count_group_cached(group_id) == count
+                (count_group_cached(group_id, broker=broker) or 0) >= count
                 or wait
                 and (time() - start) * 1000 >= wait >= 0
             ):

@@ -82,7 +82,8 @@ Reference
     :param str group_id: the group identifier
     :param bool failures: set this to ``True`` to include failed results
     :param int wait: optional milliseconds to wait for a result or count. -1 for indefinite
-    :param int count: block until there are this many results in the group
+    :param int count: block until at least this many tasks have finished,
+        including failures even when omitted from the return value
     :param bool cached: run this against the cache backend
     :returns: a list of results
     :rtype: list
@@ -94,7 +95,8 @@ Reference
     :param str group_id: the group identifier
     :param bool failures: set this to ``False`` to exclude failed tasks
     :param int wait: optional milliseconds to wait for a task or count. -1 for indefinite
-    :param int count: block until there are this many tasks in the group
+    :param int count: block until at least this many tasks have finished,
+        including failures even when omitted from the return value
     :param bool cached: run this against the cache backend.
     :returns: a list of :class:`Task`
     :rtype: list
