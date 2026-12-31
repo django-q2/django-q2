@@ -51,7 +51,7 @@ def test_first_report_success_is_not_lost(monkeypatch):
     assert task.attempt_count == 2
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_success_is_not_overwritten_by_failure(monkeypatch):
     tag = uuid()
     save_task(_report(tag, success=False), None)
@@ -64,7 +64,7 @@ def test_success_is_not_overwritten_by_failure(monkeypatch):
     assert task.result == "ok"
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_overlapping_failures_are_both_counted(monkeypatch):
     tag = uuid()
     save_task(_report(tag, success=False), None)
