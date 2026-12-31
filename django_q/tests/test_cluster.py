@@ -630,6 +630,25 @@ def _success_package(stopped, func="django_q.tests.tasks.hello"):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(("limit", "replay_index"), [(1, 0), (2, 0), (2, 1)])
+def test_save_limit_replayed_success(broker, monkeypatch, limit, replay_index):
+    monkeypatch.setattr(Conf, "SAVE_LIMIT", limit)
+    monkeypatch.setattr(Conf, "SAVE_LIMIT_PER", None)
+    base = timezone.now() - timedelta(minutes=limit)
+    packages = [_success_package(base + timedelta(minutes=i)) for i in range(limit)]
+    for i, package in enumerate(packages):
+        package["result"] = i
+        save_task(package, broker)
+
+    # A duplicate delivery must not overwrite an earlier success or evict a peer.
+    save_task({**packages[replay_index], "result": "duplicate"}, broker)
+
+    assert dict(Success.objects.values_list("pk", "result")) == {
+        package["id"]: i for i, package in enumerate(packages)
+    }
+
+
+@pytest.mark.django_db
 def test_save_limit_keeps_newest(broker, monkeypatch):
     monkeypatch.setattr(Conf, "SAVE_LIMIT", 3)
     monkeypatch.setattr(Conf, "SAVE_LIMIT_PER", None)
