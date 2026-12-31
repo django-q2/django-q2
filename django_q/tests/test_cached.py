@@ -58,6 +58,65 @@ def test_active_group_drops_expired_results(monkeypatch):
     assert result_group_cached("scheduled", broker=broker) == [4, 5]
 
 
+def test_active_group_prunes_expired_backlog_two_at_a_time():
+    broker = Broker("active")
+    broker.cache = LocMemCache("active-group-backlog", {})
+    broker.cache.clear()
+
+    for i in (4, 5):
+        save_cached(
+            {
+                "id": str(i),
+                "group": "scheduled",
+                "cached": 10,
+                "success": True,
+                "result": i,
+            },
+            broker,
+        )
+
+    # Four expired keys sit in front of the two live results.
+    expired = [f"active:expired-{i}" for i in range(4)]
+    broker.cache.set(
+        "active:scheduled:keys", expired + ["active:4", "active:5"], 10
+    )
+
+    # Each append removes exactly two expired keys, no more, no less.
+    save_cached(
+        {
+            "id": "6",
+            "group": "scheduled",
+            "cached": 10,
+            "success": True,
+            "result": 6,
+        },
+        broker,
+    )
+    assert broker.cache.get("active:scheduled:keys") == expired[2:] + [
+        "active:4",
+        "active:5",
+        "active:6",
+    ]
+
+    save_cached(
+        {
+            "id": "7",
+            "group": "scheduled",
+            "cached": 10,
+            "success": True,
+            "result": 7,
+        },
+        broker,
+    )
+    assert broker.cache.get("active:scheduled:keys") == [
+        "active:4",
+        "active:5",
+        "active:6",
+        "active:7",
+    ]
+    assert result_group_cached("scheduled", broker=broker) == [4, 5, 6, 7]
+
+
 @pytest.mark.django_db
 def test_cached(broker):
     broker.purge_queue()
