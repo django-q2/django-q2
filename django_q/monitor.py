@@ -117,7 +117,12 @@ def save_task(task, broker: Broker):
             write_db = db.router.db_for_write(Success)
             with db.transaction.atomic(using=write_db):
                 keep_count = Conf.SAVE_LIMIT - 1
-                base_qs = Success.objects.using(write_db).filter(**filters)
+                # A redelivery may already occupy the slot reserved below.
+                base_qs = (
+                    Success.objects.using(write_db)
+                    .filter(**filters)
+                    .exclude(pk=task["id"])
+                )
                 if keep_count <= 0:
                     base_qs.delete()
                 else:
