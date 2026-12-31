@@ -1,9 +1,11 @@
+from contextlib import nullcontext
 from multiprocessing.process import current_process
 from multiprocessing.queues import Queue
 
 from django import core, db
 from django.apps.registry import apps
-from django.db.models import Q
+from django.db.models import F, Q, Value
+from django.db.models.signals import post_save
 from django.utils.translation import gettext_lazy as _
 
 try:
@@ -134,34 +136,43 @@ def save_task(task, broker: Broker):
                         ).delete()
 
         # check if this task has previous results
+        write_db = db.router.db_for_write(Task)
+        previous = Task.objects.using(write_db)
         try:
-            task_obj = Task.objects.get(id=task["id"], name=task["name"])
-            # only update the result if it hasn't succeeded yet
-            if not task_obj.success:
-                task_obj.stopped = task["stopped"]
-                task_obj.result = task["result"]
-                task_obj.success = task["success"]
-                task_obj.attempt_count = task_obj.attempt_count + 1
-                task_obj.save()
+            task_obj = previous.get(id=task["id"], name=task["name"])
+            _update_unless_succeeded(task_obj, task, write_db)
 
         except Task.DoesNotExist:
             # convert func to string
             func = get_func_repr(task["func"])
-            task_obj = Task.objects.create(
-                id=task["id"],
-                name=task["name"],
-                func=func,
-                hook=task.get("hook"),
-                args=task["args"],
-                kwargs=task["kwargs"],
-                cluster=task.get("cluster"),
-                started=task["started"],
-                stopped=task["stopped"],
-                result=task["result"],
-                group=task.get("group"),
-                success=task["success"],
-                attempt_count=1,
+            # inside a caller's transaction, a failed insert needs a savepoint
+            # to roll back to; a monitor in autocommit does not
+            savepoint = (
+                db.transaction.atomic(using=write_db)
+                if db.connections[write_db].in_atomic_block
+                else nullcontext()
             )
+            try:
+                with savepoint:
+                    task_obj = Task.objects.create(
+                        id=task["id"],
+                        name=task["name"],
+                        func=func,
+                        hook=task.get("hook"),
+                        args=task["args"],
+                        kwargs=task["kwargs"],
+                        cluster=task.get("cluster"),
+                        started=task["started"],
+                        stopped=task["stopped"],
+                        result=task["result"],
+                        group=task.get("group"),
+                        success=task["success"],
+                        attempt_count=1,
+                    )
+            except db.IntegrityError:
+                # another monitor saved this task since we looked
+                task_obj = previous.get(id=task["id"], name=task["name"])
+                _update_unless_succeeded(task_obj, task, write_db)
 
         if (
             Conf.MAX_ATTEMPTS > 0
@@ -172,6 +183,36 @@ def save_task(task, broker: Broker):
 
     except Exception:
         logger.exception("Could not save task result")
+
+
+def _update_unless_succeeded(task_obj, task, using):
+    """
+    Only update the result if it hasn't succeeded yet. The check and the write
+    are a single statement, so another monitor cannot save in between.
+    """
+    rows = Task.objects.using(using).filter(pk=task_obj.pk)
+    updated = rows.filter(success=False).update(
+        stopped=task["stopped"],
+        # Value() lets a model instance be stored, as save() does
+        result=Value(task["result"], output_field=Task._meta.get_field("result")),
+        success=task["success"],
+        attempt_count=F("attempt_count") + 1,
+    )
+    task_obj.attempt_count = rows.values_list("attempt_count", flat=True).get()
+    if not updated:
+        return
+    task_obj.stopped = task["stopped"]
+    task_obj.result = task["result"]
+    task_obj.success = task["success"]
+    # update() sends no signals, and the result hook runs on post_save
+    post_save.send(
+        sender=Task,
+        instance=task_obj,
+        created=False,
+        update_fields=None,
+        raw=False,
+        using=using,
+    )
 
 
 def save_cached(task, broker: Broker):
