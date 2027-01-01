@@ -583,14 +583,24 @@ def test_cron_calculate_next_run_uses_base_not_now():
 
 
 @pytest.mark.django_db
-def test_scheduler_non_dict_kwargs_does_not_block_other_schedules(orm_broker):
+@pytest.mark.parametrize(
+    "bad_kwargs",
+    [
+        "123",
+        "{'q_options': '123'}",
+        "q_options='123'",
+    ],
+)
+def test_scheduler_non_dict_kwargs_does_not_block_other_schedules(
+    orm_broker, bad_kwargs
+):
     from django_q.models import OrmQ
 
     past = timezone.now() - timedelta(minutes=5)
     Schedule.objects.create(
         func="math.sqrt",
         args="4",
-        kwargs="123",
+        kwargs=bad_kwargs,
         schedule_type=Schedule.MINUTES,
         minutes=1,
         repeats=1,
