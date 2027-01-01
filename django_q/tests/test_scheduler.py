@@ -580,3 +580,42 @@ def test_cron_calculate_next_run_uses_base_not_now():
     # old code ignored the base and always used now() here
     base = localtime().replace(microsecond=0) - timedelta(hours=1)
     assert schedule.calculate_next_run(base) == base + timedelta(seconds=1)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "bad_kwargs",
+    [
+        "123",
+        "{'q_options': '123'}",
+        "q_options='123'",
+    ],
+)
+def test_scheduler_non_dict_kwargs_does_not_block_other_schedules(
+    orm_broker, bad_kwargs
+):
+    from django_q.models import OrmQ
+
+    past = timezone.now() - timedelta(minutes=5)
+    Schedule.objects.create(
+        func="math.sqrt",
+        args="4",
+        kwargs=bad_kwargs,
+        schedule_type=Schedule.MINUTES,
+        minutes=1,
+        repeats=1,
+        next_run=past,
+    )
+    Schedule.objects.create(
+        func="django_q.tests.tasks.word_multiply",
+        args="2",
+        kwargs='word="django"',
+        schedule_type=Schedule.MINUTES,
+        minutes=1,
+        repeats=1,
+        next_run=past + timedelta(seconds=1),
+    )
+
+    scheduler(broker=get_broker())
+
+    assert OrmQ.objects.count() == 2
