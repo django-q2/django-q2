@@ -68,13 +68,15 @@ Here you can check on the status of your scheduled tasks, create, edit or delete
 
 Repeats
 ~~~~~~~
-If you want a schedule to only run a finite amount of times, e.g. every hour for the next 24 hours, you can do that using the :attr:`Schedule.repeats` attribute.
-In this case you would set the schedule type to :attr:`Schedule.HOURLY` and the repeats to `24`. Every time the schedule runs the repeats count down until it hits zero and schedule is no longer run.
+To queue a task once an hour for 24 hours, set the schedule type to
+:attr:`Schedule.HOURLY` and :attr:`Schedule.repeats` to ``24``. The scheduler
+decrements the value each time it queues a task, until it reaches zero.
 
-When you set repeats to ``-1`` the schedule will continue indefinitely and the repeats will still count down. This can be used as an indicator of how many times the schedule has been executed.
+For an unlimited recurring schedule, set repeats to ``-1``. The value stays at
+``-1``, so you cannot use it to count past runs.
 
-An exception to this are schedules of type :attr:`Schedule.ONCE`. Negative repeats for this schedule type will cause it to be deleted from the database.
-This behavior is useful if you have many delayed actions which you do not necessarily need a result for. A positive number will keep the ONCE schedule, but it will not run again.
+For :attr:`Schedule.ONCE`, a negative value deletes the schedule after the task
+is queued. A positive value keeps the schedule with repeats set to ``0``.
 
 You can pause a schedule by setting its repeats value to zero.
 

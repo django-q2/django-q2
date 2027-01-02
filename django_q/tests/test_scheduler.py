@@ -325,11 +325,13 @@ def test_scheduler(broker, monkeypatch):
     scheduler(broker=broker)
     schedule = Schedule.objects.get(pk=schedule.pk)
     assert schedule.next_run < now
+    assert schedule.repeats == -1
     # Catch up off
     monkeypatch.setattr(Conf, "CATCH_UP", False)
     scheduler(broker=broker)
     schedule = Schedule.objects.get(pk=schedule.pk)
     assert schedule.next_run > now
+    assert schedule.repeats == -1
     # Done
     broker.delete_queue()
 

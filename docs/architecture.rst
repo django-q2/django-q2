@@ -69,8 +69,9 @@ Scheduler
 Twice a minute the scheduler checks for any scheduled tasks that should be starting.
 
 - Creates a task from the schedule
-- Subtracts 1 from :attr:`django_q.Schedule.repeats`
-- Sets the next run time if there are repeats left or if it has a negative value.
+- For recurring schedules, advances the next run time and decrements
+  :attr:`django_q.Schedule.repeats` only if it is positive. A value of ``-1`` stays unchanged.
+- For one-time schedules, deletes the schedule if repeats is negative or sets repeats to zero.
 
 .. _stop_procedure:
 

@@ -128,7 +128,7 @@ Reference
     :param str schedule_type: (O)nce, M(I)nutes, (H)ourly, (D)aily, (W)eekly, (M)onthly, (Q)uarterly, (Y)early or (C)ron :attr:`Schedule.TYPE`
     :param int minutes: Number of minutes for the Minutes type.
     :param str cron: Cron expression for the Cron type.
-    :param int repeats: Number of times to repeat schedule. -1=Always, 0=Never, n =n.
+    :param int repeats: See :attr:`Schedule.repeats` for recurring and one-time schedules.
     :param datetime next_run: Next or first scheduled execution datetime.
     :param str cluster: optional cluster name. Task will be executed only on a cluster with a matching :ref:`name`.
     :param str intended_date_kwarg: optional identifier to pass intended schedule date.
@@ -188,8 +188,10 @@ Reference
 
     .. py:attribute:: repeats
 
-    Number of times to repeat the schedule. -1=Always, 0=Never, n =n.
-    When set to -1, this will keep counting down.
+    Set this to ``0`` to pause the schedule. For recurring schedules, a positive
+    value counts down each time the scheduler queues a task, not when the task
+    finishes. The default value of ``-1`` allows unlimited runs and remains at
+    ``-1``. For one-time schedules, see :attr:`ONCE`.
 
     .. py:attribute:: cluster
 
@@ -218,8 +220,9 @@ Reference
     .. py:attribute:: ONCE
 
     `'O'` the schedule will only run once.
-    If it has a negative :attr:`repeats` it will be deleted after it has run.
-    If you want to keep the result, set :attr:`repeats` to a positive number.
+    After queuing the task, the scheduler deletes the schedule if :attr:`repeats`
+    is negative. A positive value keeps the schedule and resets :attr:`repeats`
+    to ``0``.
 
     .. py:attribute:: MINUTES
 
